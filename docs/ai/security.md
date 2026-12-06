@@ -179,6 +179,14 @@ accès à Internet ; TLS n'y scanne que la démo explicitement autorisée. Le fi
 de sortie des plages privées reste à implémenter avant d'ouvrir les scans d'outils
 externes vers Internet.
 
+Le mode Internet (`docker-compose.internet.yml`, développement) donne au worker et à ZAP
+une sortie par le bridge `br-scanner-out`. `scripts/internet-firewall.sh` la limite à
+l'IPv4 publique du site (TCP 80 et 443) et au DNS de Cloudflare, et refuse toute adresse
+privée ou réservée. C'est une liste d'autorisation par site, posée à la main : elle ne
+remplace pas le filtrage général attendu en production. `scripts/internet-scan.sh` vérifie
+que `1.1.1.1:443` est refusé au worker et à ZAP avant tout scan
+(`deploy/internet/README.md`).
+
 ## Navigateur et frontend
 
 Le JWT est conservé dans `sessionStorage` : il survit à un rechargement dans le même
