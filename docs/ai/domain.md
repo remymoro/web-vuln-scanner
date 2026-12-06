@@ -201,6 +201,10 @@ démarrage avec cet identifiant unique. Seule la page d'accueil (URL de la cible
 est testée : d'autres routes, méthodes, identités ou fenêtres de temps peuvent être
 protégées. L'absence de signe dans cette courte rafale ne prouve pas une absence
 générale de limitation. Toute erreur réseau remonte : scanner non évalué, sans pénalité.
+Seule exception : le délai de chaque requête est plafonné au temps restant, donc la dernière
+part souvent avec quelques centièmes de seconde. Un délai dépassé à l'échéance du budget,
+après au moins une réponse, termine la rafale normalement avec les requêtes déjà reçues.
+Un délai dépassé avant l'échéance, ou dès la première requête, remonte toujours.
 
 ### Scanner WAF
 
@@ -224,14 +228,21 @@ et les alertes qu'elles peuvent déclencher (voir `security.md`).
 ### Scanner passif ZAP
 
 `ZapPassiveScanner` valide d'abord le domaine avec `resolve_and_check(host, 443, allowed_hosts=...)`,
-prend un verrou distribué Redis (`scanner:zap:lock`, TTL 180 s, attente courte), puis
+prend un verrou distribué Redis (`scanner:zap:lock`, attente courte), puis
 `ZapHttpProbe` pilote l'API REST de ZAP 2.16.1 en scan passif uniquement : création d'un
 contexte dédié limité au domaine par expression régulière échappée (`^https://.../.*`),
 spider classique borné (profondeur 3, 50 enfants, 60 s), contrôle qu'au moins une page a
 répondu (`spider/view/fullResults`, liste `urlsInScope`), attente de `recordsToScan == 0`
-(60 s), lecture des alertes et suppression garantie du contexte dans `finally`.
+(120 s), lecture des alertes et suppression garantie du contexte dans `finally`.
 Sans page reçue (site injoignable, réponses rangées par ZAP dans `urlsIoError`), le scanner
 lève `ZapProbeError` : zéro alerte ne doit pas devenir un faux 100/100.
+
+Les délais configurés valent 60 s pour le spider et 120 s pour l'analyse passive : 60 s
+suffisaient au site de démo (une page, 3 s), mais un vrai site Angular d'environ 170
+ressources a demandé 55 s d'analyse passive. Le TTL du verrou est dérivé de ces délais
+(`zap_lock_ttl` : spider + analyse + 120 s, soit 300 s), pour qu'il dure toujours plus
+longtemps que le travail qu'il protège ; un TTL fixe plus court laisserait un second scan
+piloter ZAP en même temps.
 
 `analyze_zap` est pure : risque ZAP `High`/`Medium`/`Low`/`Informational` traduit en
 `Severity`, confiance `False Positive` ignorée, un constat `zap.<pluginId>` par règle

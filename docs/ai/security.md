@@ -160,7 +160,9 @@ délai ; le délai RQ du scan est le filet de sécurité global.
   HTTP sont plafonnés au temps restant sans allonger ceux du client. HTTPX applique
   ses délais par opération réseau : la requête en cours peut dépasser ce budget,
   notamment en résolution DNS ou si les en-têtes arrivent lentement. Le délai RQ
-  global reste le filet de sécurité. Une erreur réseau remonte sans constat d'absence.
+  global reste le filet de sécurité. Une erreur réseau remonte sans constat d'absence,
+  sauf un délai dépassé à l'échéance du budget après au moins une réponse : c'est la fin
+  normale de la rafale.
 - `feat/queue-workers` : un seul scan actif par cible (verrou en base) et délai maximum par scan (le scan passe à `failed` au-delà).
 - Plus tard : quota de scans par utilisateur, limite d'appels à `POST /targets/{id}/verify` (chaque appel déclenche une requête DNS), preuve de propriété alternative par fichier dans `/.well-known/`.
 
@@ -181,11 +183,13 @@ externes vers Internet.
 
 Le mode Internet (`docker-compose.internet.yml`, développement) donne au worker et à ZAP
 une sortie par le bridge `br-scanner-out`. `scripts/internet-firewall.sh` la limite à
-l'IPv4 publique du site (TCP 80 et 443) et au DNS de Cloudflare, et refuse toute adresse
-privée ou réservée. C'est une liste d'autorisation par site, posée à la main : elle ne
-remplace pas le filtrage général attendu en production. `scripts/internet-scan.sh` vérifie
-que `1.1.1.1:443` est refusé au worker et à ZAP avant tout scan
-(`deploy/internet/README.md`).
+l'IPv4 publique du site (TCP 80 et 443), qui ne peut être ni privée ni réservée, et au
+port 53 du résolveur `INTERNET_DNS`. Ce résolveur peut être privé (le routeur, quand le
+réseau bloque le DNS extérieur) : le worker et ZAP peuvent alors lui demander des noms,
+mais ne joignent aucune autre adresse. C'est une liste d'autorisation par site, posée à
+la main : elle ne remplace pas le filtrage général attendu en production.
+`scripts/internet-scan.sh` vérifie que `1.1.1.1:443` est refusé au worker et à ZAP avant
+le scan (`deploy/internet/README.md`).
 
 ## Navigateur et frontend
 

@@ -449,3 +449,32 @@ def test_zap_factory_receives_context_options_and_environment(monkeypatch, tmp_p
         "extra_ports": frozenset(),
         "lock": fake_lock,
     }
+
+
+@pytest.mark.parametrize(("spider_timeout", "passive_timeout"), [(60, 120), (120, 120), (5, 10)])
+def test_zap_lock_outlives_spider_and_passive_timeouts(
+    monkeypatch, spider_timeout, passive_timeout
+):
+    # Un verrou plus court que le travail qu'il protège expirerait en plein scan
+    # et laisserait un second scan piloter ZAP en même temps.
+    discover(monkeypatch)
+    monkeypatch.setenv("ZAP_API_KEY", "secret-key")
+    monkeypatch.delenv("ZAP_API_URL", raising=False)
+    monkeypatch.setattr(plugins, "Redis", Mock())
+    lock_factory = Mock()
+    monkeypatch.setattr(plugins, "RedisZapLock", lock_factory)
+    config_dir = Path(__file__).resolve().parents[2] / "config"
+
+    load_scanners(
+        [
+            ScannerConfig(
+                "zap", {"spider_timeout": spider_timeout, "passive_timeout": passive_timeout}
+            )
+        ],
+        Mock(),
+        config_dir,
+        app_env="development",
+    )
+
+    ttl = lock_factory.call_args.kwargs["ttl"]
+    assert ttl == spider_timeout + passive_timeout + 120

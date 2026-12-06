@@ -22,6 +22,9 @@ from app.domain.target import Target
 from app.security.ssrf import SsrfBlockedError, resolve_and_check
 
 ZAP_LOCK_KEY = "scanner:zap:lock"
+# Au-delà des deux attentes : sept appels à l'API ZAP (10 s chacun au plus) et le
+# dépassement possible des boucles d'attente d'un dernier appel.
+ZAP_LOCK_MARGIN_SECONDS = 120
 _ENV_NAME_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _RELEASE_LOCK_SCRIPT = (
     "if redis.call('get', KEYS[1]) == ARGV[1] then "
@@ -181,6 +184,11 @@ class _ZapInternalClient(httpx.Client):
 def create_zap_internal_client(api_url: str, *, timeout: float = 10.0) -> httpx.Client:
     """Crée un client HTTP interne réservé au démon ZAP (jamais pour joindre une cible)."""
     return _ZapInternalClient(api_url, timeout=timeout)
+
+
+def zap_lock_ttl(spider_timeout: int, passive_timeout: int) -> int:
+    """Durée du verrou, dérivée des délais : il doit survivre au scan qu'il protège."""
+    return spider_timeout + passive_timeout + ZAP_LOCK_MARGIN_SECONDS
 
 
 class RedisZapLock:

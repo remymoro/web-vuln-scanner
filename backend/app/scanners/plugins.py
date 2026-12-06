@@ -29,6 +29,7 @@ from app.scanners.zap import (
     validate_zap_api_key_env,
     validate_zap_api_url,
     validate_zap_options,
+    zap_lock_ttl,
 )
 
 ENTRY_POINT_GROUP = "web_vuln_scanner.scanners"
@@ -165,7 +166,10 @@ def _zap(context: ScannerContext) -> Scanner:
     lock = context.zap_lock
     if lock is None:
         redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
-        lock = RedisZapLock(Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2))
+        lock = RedisZapLock(
+            Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2),
+            ttl=zap_lock_ttl(spider_timeout, passive_timeout),
+        )
     return ZapPassiveScanner(
         ZapHttpProbe(
             api_url,

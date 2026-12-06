@@ -4,21 +4,24 @@
 #   sudo INTERNET_TARGET_IP=<IPv4 du site> scripts/internet-firewall.sh
 #   docker compose -f docker-compose.yml -f docker-compose.internet.yml up -d --build --wait
 # Voir deploy/internet/README.md.
+#
+# INTERNET_DNS (dans .env, 1.1.1.1 par défaut) : un seul résolveur IPv4, aussi lu par
+# scripts/internet-firewall.sh. Mettre celui de l'hôte si le réseau bloque le DNS extérieur.
 services:
   api:
     environment:
-      # Le TXT est publié sur le vrai DNS du domaine : résolveurs publics, joints par `edge`.
-      # Les deux sont chez Cloudflare : un seul cache à vider si un ancien TXT y est resté.
-      DNS_NAMESERVERS: '["1.1.1.1","1.0.0.1"]'
+      # Le TXT est publié sur le vrai DNS du domaine ; l'API le lit par ce résolveur,
+      # joint par le réseau `edge`.
+      DNS_NAMESERVERS: '["${INTERNET_DNS:-1.1.1.1}"]'
 
   worker:
-    # Le DNS de Docker résout toujours postgres, redis et zap, puis transmet le reste à ces
-    # résolveurs ; scripts/internet-firewall.sh n'autorise le DNS que vers eux.
-    dns: [1.1.1.1, 1.0.0.1]
+    # Le DNS de Docker résout toujours postgres, redis et zap, puis transmet le reste à ce
+    # résolveur ; scripts/internet-firewall.sh n'autorise le DNS que vers lui.
+    dns: ${INTERNET_DNS:-1.1.1.1}
     networks: [worker-data, targets, zap-control, internet]
 
   zap:
-    dns: [1.1.1.1, 1.0.0.1]
+    dns: ${INTERNET_DNS:-1.1.1.1}
     networks: [zap-control, targets, internet]
 
 networks:
