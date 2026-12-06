@@ -32,8 +32,8 @@ domain = sys.argv[1].strip().lower()
 compose = ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.internet.yml"]
 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 token = None
-# Port 443 de Cloudflare : ouvert sur Internet, mais fermé par le pare-feu (seul le DNS
-# vers 1.1.1.1 passe). Le joindre prouverait que la sortie n'est pas filtrée.
+# Port 443 de Cloudflare : ouvert sur Internet, mais fermé par le pare-feu (qui n'ouvre que
+# le site et le port 53 du résolveur). Le joindre prouverait que la sortie n'est pas filtrée.
 CLOSED_PROBE = "1.1.1.1"
 DOMAIN_PATTERN = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 TCP_PROBE = """
@@ -95,7 +95,12 @@ def check_network():
     # 2. Le site est résolu et joignable, donc son IP est bien celle du pare-feu.
     answer = run_in("worker", "getent", "hosts", domain, check=False).stdout.split()
     if not answer:
-        raise RuntimeError(f"le worker ne résout pas {domain}")
+        raise RuntimeError(
+            f"le worker ne résout pas {domain}. Le réseau bloque-t-il le DNS extérieur ? "
+            f"Sur l'hôte : dig +short @<INTERNET_DNS> {domain} ; sinon mettre dans .env "
+            "INTERNET_DNS=<résolveur de /etc/resolv.conf>, puis reposer le pare-feu et "
+            "relancer docker compose ... up -d"
+        )
     ip = answer[0]
     print(f"worker : {domain} -> {ip}", flush=True)
     expected = os.environ.get("INTERNET_TARGET_IP")
@@ -136,12 +141,20 @@ def verify_ownership(target):
             if request("POST", f"/targets/{target['id']}/verify")["verified"]:
                 return
         except ApiError as exc:
-            if exc.code not in (400, 503):
+            if exc.code == 503:
+                # Pas une question de délai : l'API ne joint pas son résolveur du tout.
+                raise RuntimeError(
+                    "l'API n'arrive pas à interroger son résolveur DNS (INTERNET_DNS dans "
+                    ".env, 1.1.1.1 par défaut). Le corriger puis relancer docker compose "
+                    "... up -d ; le TXT publié reste valable"
+                ) from None
+            if exc.code != 400:
                 raise
         if time.monotonic() >= deadline:
             raise TimeoutError(
-                "TXT toujours invisible pour 1.1.1.1. Relancer plus tard ; si un ancien TXT "
-                "du domaine est en cache, le vider : https://one.one.one.one/purge-cache/"
+                "TXT toujours invisible pour le résolveur de l'API. Relancer plus tard (le "
+                "jeton ne change pas) : un ancien TXT du domaine peut rester en cache jusqu'à "
+                "son TTL, souvent 4 h"
             )
         print("  TXT pas encore visible, nouvel essai dans 30 s…", flush=True)
         time.sleep(30)
@@ -161,8 +174,9 @@ def main():
     password = os.environ.get("SCAN_PASSWORD")
     if not email or not password:
         raise ValueError("Renseigner SCAN_EMAIL et SCAN_PASSWORD (voir deploy/internet/README.md)")
-    check_network()
 
+    # La preuve de propriété ne passe que par l'API : le TXT s'affiche même si le réseau
+    # du worker n'est pas encore prêt. Ce réseau n'est contrôlé que juste avant le scan.
     credentials = {"email": email, "password": password}
     try:
         request("POST", "/auth/register", credentials)
@@ -178,11 +192,12 @@ def main():
         target = request("POST", "/targets", {"url": domain})
         print(f"Cible déclarée : {target['domain']}", flush=True)
     if target["verified"]:
-        print("Propriété déjà vérifiée ; lancement du scan.", flush=True)
+        print("Propriété déjà vérifiée.", flush=True)
     else:
         verify_ownership(target)
-        print("Propriété vérifiée par DNS ; lancement du scan.", flush=True)
+        print("Propriété vérifiée par DNS.", flush=True)
 
+    check_network()
     try:
         scan = request("POST", "/scans", {"target_id": target["id"]})
     except ApiError as exc:
