@@ -1,0 +1,29 @@
+# Mode Internet : scanner un vrai site dont on prouve la propriété par un TXT publié
+# chez son registrar (développement uniquement, depuis Debian01).
+# Complète docker-compose.yml, sans le modifier. Ne pas le combiner avec docker-compose.lab.yml.
+#   sudo INTERNET_TARGET_IP=<IPv4 du site> scripts/internet-firewall.sh
+#   docker compose -f docker-compose.yml -f docker-compose.internet.yml up -d --build --wait
+# Voir deploy/internet/README.md.
+services:
+  api:
+    environment:
+      # Le TXT est publié sur le vrai DNS du domaine : résolveurs publics, joints par `edge`.
+      # Les deux sont chez Cloudflare : un seul cache à vider si un ancien TXT y est resté.
+      DNS_NAMESERVERS: '["1.1.1.1","1.0.0.1"]'
+
+  worker:
+    # Le DNS de Docker résout toujours postgres, redis et zap, puis transmet le reste à ces
+    # résolveurs ; scripts/internet-firewall.sh n'autorise le DNS que vers eux.
+    dns: [1.1.1.1, 1.0.0.1]
+    networks: [worker-data, targets, zap-control, internet]
+
+  zap:
+    dns: [1.1.1.1, 1.0.0.1]
+    networks: [zap-control, targets, internet]
+
+networks:
+  # Seul réseau sortant du worker et de ZAP. Le nom du bridge est fixe pour que
+  # scripts/internet-firewall.sh n'y laisse passer que le site et le DNS.
+  internet:
+    driver_opts:
+      com.docker.network.bridge.name: br-scanner-out
