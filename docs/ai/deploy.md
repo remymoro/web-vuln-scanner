@@ -94,9 +94,10 @@ Pare-feu `DOCKER-USER`, persistance systemd et effet de l'erreur TLS sur la note
 ## Mode Internet : vrai site (`docker-compose.internet.yml`)
 
 Sur Debian01, l'override `docker-compose.internet.yml` permet de scanner un site public
-dont on prouve la propriété par un TXT publié chez son registrar. L'API lit ce TXT chez
-Cloudflare ; le worker et ZAP sortent par `br-scanner-out`, que
-`scripts/internet-firewall.sh` limite à l'IP du site (80 et 443) et au DNS.
+dont on prouve la propriété par un TXT publié chez son registrar. L'API lit ce TXT par le
+résolveur `INTERNET_DNS` (`.env`, 1.1.1.1 par défaut) ; le worker et ZAP sortent par
+`br-scanner-out`, que `scripts/internet-firewall.sh` limite à l'IP du site (80 et 443) et
+au port 53 de ce résolveur.
 `scripts/internet-scan.sh` contrôle ce filtrage puis lance le scan. Preuve TXT, cache DNS
 et trafic envoyé au site : `deploy/internet/README.md`.
 

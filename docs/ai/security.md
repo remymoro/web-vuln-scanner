@@ -181,11 +181,13 @@ externes vers Internet.
 
 Le mode Internet (`docker-compose.internet.yml`, développement) donne au worker et à ZAP
 une sortie par le bridge `br-scanner-out`. `scripts/internet-firewall.sh` la limite à
-l'IPv4 publique du site (TCP 80 et 443) et au DNS de Cloudflare, et refuse toute adresse
-privée ou réservée. C'est une liste d'autorisation par site, posée à la main : elle ne
-remplace pas le filtrage général attendu en production. `scripts/internet-scan.sh` vérifie
-que `1.1.1.1:443` est refusé au worker et à ZAP avant tout scan
-(`deploy/internet/README.md`).
+l'IPv4 publique du site (TCP 80 et 443), qui ne peut être ni privée ni réservée, et au
+port 53 du résolveur `INTERNET_DNS`. Ce résolveur peut être privé (le routeur, quand le
+réseau bloque le DNS extérieur) : le worker et ZAP peuvent alors lui demander des noms,
+mais ne joignent aucune autre adresse. C'est une liste d'autorisation par site, posée à
+la main : elle ne remplace pas le filtrage général attendu en production.
+`scripts/internet-scan.sh` vérifie que `1.1.1.1:443` est refusé au worker et à ZAP avant
+le scan (`deploy/internet/README.md`).
 
 ## Navigateur et frontend
 
