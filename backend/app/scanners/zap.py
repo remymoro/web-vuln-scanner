@@ -374,6 +374,27 @@ class ZapHttpProbe:
             raise ZapProbeError(f"Unexpected JSON structure from ZAP API on {path}")
         return data
 
+    def _require_response_from_target(self, client: httpx.Client, scan_id: str) -> None:
+        """Refuse un spider terminé sans aucune réponse du site (cible injoignable).
+
+        ZAP ne range dans `urlsInScope` que les pages dont la réponse vient de l'hôte
+        cible ; une connexion impossible va dans `urlsIoError`. Sans page, il n'y a
+        rien à analyser : zéro alerte ne voudrait pas dire « site sain ».
+        """
+        results = self._get_json(client, "/JSON/spider/view/fullResults/", scanId=scan_id)
+        sections = results.get("fullResults")
+        if not isinstance(sections, list):
+            raise ZapProbeError("Invalid ZAP spider results")
+        in_scope = [
+            section["urlsInScope"]
+            for section in sections
+            if isinstance(section, dict) and "urlsInScope" in section
+        ]
+        if len(in_scope) != 1 or not isinstance(in_scope[0], list):
+            raise ZapProbeError("Invalid ZAP spider results")
+        if not in_scope[0]:
+            raise ZapProbeError("ZAP spider received no response from the target")
+
     def _scan_with_client(self, client: httpx.Client, target: Target) -> tuple[ZapAlert, ...]:
         parsed = urlsplit(target.url)
         if not parsed.hostname or parsed.scheme not in {"http", "https"}:
@@ -441,6 +462,8 @@ class ZapHttpProbe:
                 if self._clock() - spider_started >= self._spider_timeout:
                     raise ZapProbeError("ZAP spider timeout exceeded")
                 self._sleep(self._poll_interval)
+
+            self._require_response_from_target(client, scan_id.strip())
 
             passive_started = self._clock()
             while True:

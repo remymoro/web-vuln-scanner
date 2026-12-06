@@ -75,6 +75,8 @@ Ce Compose utilise `APP_ENV=development` : seul `demo.scanner.test` peut être j
 sur une IP privée et sa CA est ajoutée au client du worker. Les autres protections
 restent actives ; ces exceptions empêchent le démarrage en production et en test.
 Le worker n'a pas accès à Internet : cette démo scanne uniquement le site local.
+Pour scanner un vrai site dont vous êtes propriétaire, avec un pare-feu de sortie,
+voir `deploy/internet/README.md` ; pour le lab Juice Shop, `deploy/lab/README.md`.
 Les services de test (`docker-compose.test.yml`) forment un projet Docker séparé,
 `web-vuln-scanner-test` : arrêter la démo ne touche pas aux bases de test.
 
