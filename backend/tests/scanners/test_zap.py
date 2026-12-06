@@ -235,6 +235,29 @@ def test_dataclasses_are_frozen():
         alert.risk = "High"
 
 
+def _spider_results(*urls: str, io_errors: tuple[str, ...] = ()) -> dict:
+    """Forme de /JSON/spider/view/fullResults/ dans ZAP 2.16 (add-on spider)."""
+
+    def resource(url: str, status: str, processed: str) -> dict[str, str]:
+        return {
+            "messageId": "1",
+            "method": "GET",
+            "url": url,
+            "statusCode": status,
+            "statusReason": "",
+            "processed": processed,
+            "reasonNotProcessed": "",
+        }
+
+    return {
+        "fullResults": [
+            {"urlsInScope": [resource(url, "200", "true") for url in urls]},
+            {"urlsOutOfScope": []},
+            {"urlsIoError": [resource(url, "0", "false") for url in io_errors]},
+        ]
+    }
+
+
 def _mock_full_zap_flow(router: respx.MockRouter, *, alerts: list[dict] | None = None):
     router.get(f"{API_URL}/JSON/context/action/newContext/").respond(200, json={"contextId": "1"})
     router.get(f"{API_URL}/JSON/context/action/includeInContext/").respond(
@@ -249,6 +272,9 @@ def _mock_full_zap_flow(router: respx.MockRouter, *, alerts: list[dict] | None =
             httpx.Response(200, json={"status": "40"}),
             httpx.Response(200, json={"status": "100"}),
         ]
+    )
+    router.get(f"{API_URL}/JSON/spider/view/fullResults/").respond(
+        200, json=_spider_results("https://demo.scanner.test/")
     )
     router.get(f"{API_URL}/JSON/pscan/view/recordsToScan/").mock(
         side_effect=[
@@ -345,6 +371,7 @@ def test_complete_passive_scan_workflow(dns, caplog):
         "/JSON/spider/action/scan/",
         "/JSON/spider/view/status/",
         "/JSON/spider/view/status/",
+        "/JSON/spider/view/fullResults/",
         "/JSON/pscan/view/recordsToScan/",
         "/JSON/pscan/view/recordsToScan/",
         "/JSON/alert/view/alerts/",
@@ -370,8 +397,9 @@ def test_complete_passive_scan_workflow(dns, caplog):
     assert scan_params["subtreeOnly"] == "true"
 
     assert calls[4].request.url.params["scanId"] == "7"
-    assert calls[8].request.url.params["baseurl"] == "https://demo.scanner.test"
-    assert calls[9].request.url.params["contextName"] == "scan-ctx-1"
+    assert calls[6].request.url.params["scanId"] == "7"
+    assert calls[9].request.url.params["baseurl"] == "https://demo.scanner.test"
+    assert calls[10].request.url.params["contextName"] == "scan-ctx-1"
 
     assert API_KEY not in caplog.text
     assert API_KEY not in repr(probe)
@@ -384,6 +412,7 @@ def test_complete_passive_scan_workflow(dns, caplog):
         "setOptionMaxDepth",
         "scan",
         "status",
+        "fullResults",
         "recordsToScan",
         "alerts",
     ],
@@ -419,6 +448,12 @@ def test_context_is_always_removed_when_an_error_occurs(dns, failing_step):
         router.get(f"{API_URL}/JSON/spider/view/status/").respond(
             200,
             json={"status": "invalid"} if failing_step == "status" else {"status": "100"},
+        )
+        router.get(f"{API_URL}/JSON/spider/view/fullResults/").respond(
+            200,
+            json={"fullResults": "not-a-list"}
+            if failing_step == "fullResults"
+            else _spider_results("https://example.test/"),
         )
         router.get(f"{API_URL}/JSON/pscan/view/recordsToScan/").respond(
             200,
@@ -503,6 +538,9 @@ def test_passive_scan_timeout_removes_context_and_raises(dns):
         )
         router.get(f"{API_URL}/JSON/spider/action/scan/").respond(200, json={"scan": "3"})
         router.get(f"{API_URL}/JSON/spider/view/status/").respond(200, json={"status": "100"})
+        router.get(f"{API_URL}/JSON/spider/view/fullResults/").respond(
+            200, json=_spider_results("https://example.test/")
+        )
         pscan_route = router.get(f"{API_URL}/JSON/pscan/view/recordsToScan/").respond(
             200, json={"recordsToScan": "12"}
         )
@@ -514,6 +552,67 @@ def test_passive_scan_timeout_removes_context_and_raises(dns):
 
         assert pscan_route.call_count == 4
         assert remove_route.call_count == 1
+
+
+def _mock_spider_until_results(router: respx.MockRouter, results: dict) -> tuple:
+    router.get(f"{API_URL}/JSON/context/action/newContext/").respond(200, json={"contextId": "1"})
+    router.get(f"{API_URL}/JSON/context/action/includeInContext/").respond(
+        200, json={"Result": "OK"}
+    )
+    router.get(f"{API_URL}/JSON/spider/action/setOptionMaxDepth/").respond(
+        200, json={"Result": "OK"}
+    )
+    router.get(f"{API_URL}/JSON/spider/action/scan/").respond(200, json={"scan": "4"})
+    router.get(f"{API_URL}/JSON/spider/view/status/").respond(200, json={"status": "100"})
+    router.get(f"{API_URL}/JSON/spider/view/fullResults/").respond(200, json=results)
+    later = (
+        router.get(f"{API_URL}/JSON/pscan/view/recordsToScan/").respond(
+            200, json={"recordsToScan": "0"}
+        ),
+        router.get(f"{API_URL}/JSON/alert/view/alerts/").respond(200, json={"alerts": []}),
+    )
+    remove = router.get(f"{API_URL}/JSON/context/action/removeContext/").respond(
+        200, json={"Result": "OK"}
+    )
+    return later, remove
+
+
+def test_spider_without_any_response_from_target_raises_instead_of_clean_result(dns):
+    # Site injoignable : ZAP finit son spider à 100 % sans aucune page, donc sans alerte.
+    # Sans ce contrôle, le scanner rendrait « ok » et la catégorie vaudrait 100/100.
+    probe = ZapHttpProbe(API_URL, API_KEY, context_name_factory=lambda: "ctx-unreachable")
+    scanner = ZapPassiveScanner(probe, RULES)
+    with respx.mock(assert_all_called=False) as router:
+        later, remove = _mock_spider_until_results(
+            router, _spider_results(io_errors=("https://example.test/",))
+        )
+        with pytest.raises(ZapProbeError, match="no response from the target"):
+            scanner.run(Target("https://example.test/"))
+
+        assert all(route.call_count == 0 for route in later)
+        assert remove.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "results",
+    [
+        {},
+        {"fullResults": "not-a-list"},
+        {"fullResults": [{"urlsOutOfScope": []}, {"urlsIoError": []}]},
+        {"fullResults": [{"urlsInScope": "not-a-list"}]},
+        {"fullResults": [{"urlsInScope": []}, {"urlsInScope": []}]},
+    ],
+)
+def test_malformed_spider_results_raise(dns, results):
+    probe = ZapHttpProbe(API_URL, API_KEY, context_name_factory=lambda: "ctx-malformed")
+    scanner = ZapPassiveScanner(probe, RULES)
+    with respx.mock(assert_all_called=False) as router:
+        later, remove = _mock_spider_until_results(router, results)
+        with pytest.raises(ZapProbeError, match="spider results"):
+            scanner.run(Target("https://example.test/"))
+
+        assert all(route.call_count == 0 for route in later)
+        assert remove.call_count == 1
 
 
 @pytest.mark.parametrize(

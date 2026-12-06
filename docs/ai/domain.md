@@ -227,8 +227,11 @@ et les alertes qu'elles peuvent déclencher (voir `security.md`).
 prend un verrou distribué Redis (`scanner:zap:lock`, TTL 180 s, attente courte), puis
 `ZapHttpProbe` pilote l'API REST de ZAP 2.16.1 en scan passif uniquement : création d'un
 contexte dédié limité au domaine par expression régulière échappée (`^https://.../.*`),
-spider classique borné (profondeur 3, 50 enfants, 60 s), attente de `recordsToScan == 0`
+spider classique borné (profondeur 3, 50 enfants, 60 s), contrôle qu'au moins une page a
+répondu (`spider/view/fullResults`, liste `urlsInScope`), attente de `recordsToScan == 0`
 (60 s), lecture des alertes et suppression garantie du contexte dans `finally`.
+Sans page reçue (site injoignable, réponses rangées par ZAP dans `urlsIoError`), le scanner
+lève `ZapProbeError` : zéro alerte ne doit pas devenir un faux 100/100.
 
 `analyze_zap` est pure : risque ZAP `High`/`Medium`/`Low`/`Informational` traduit en
 `Severity`, confiance `False Positive` ignorée, un constat `zap.<pluginId>` par règle
