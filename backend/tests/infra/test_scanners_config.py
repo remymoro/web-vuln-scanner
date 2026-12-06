@@ -20,7 +20,7 @@ def test_shipped_config():
                 "max_depth": 3,
                 "max_children": 50,
                 "spider_timeout": 60,
-                "passive_timeout": 60,
+                "passive_timeout": 120,
                 "rules": "zap_rules.yaml",
             },
         ),

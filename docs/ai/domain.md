@@ -224,14 +224,21 @@ et les alertes qu'elles peuvent déclencher (voir `security.md`).
 ### Scanner passif ZAP
 
 `ZapPassiveScanner` valide d'abord le domaine avec `resolve_and_check(host, 443, allowed_hosts=...)`,
-prend un verrou distribué Redis (`scanner:zap:lock`, TTL 180 s, attente courte), puis
+prend un verrou distribué Redis (`scanner:zap:lock`, attente courte), puis
 `ZapHttpProbe` pilote l'API REST de ZAP 2.16.1 en scan passif uniquement : création d'un
 contexte dédié limité au domaine par expression régulière échappée (`^https://.../.*`),
 spider classique borné (profondeur 3, 50 enfants, 60 s), contrôle qu'au moins une page a
 répondu (`spider/view/fullResults`, liste `urlsInScope`), attente de `recordsToScan == 0`
-(60 s), lecture des alertes et suppression garantie du contexte dans `finally`.
+(120 s), lecture des alertes et suppression garantie du contexte dans `finally`.
 Sans page reçue (site injoignable, réponses rangées par ZAP dans `urlsIoError`), le scanner
 lève `ZapProbeError` : zéro alerte ne doit pas devenir un faux 100/100.
+
+Les délais configurés valent 60 s pour le spider et 120 s pour l'analyse passive : 60 s
+suffisaient au site de démo (une page, 3 s), mais un vrai site Angular d'environ 170
+ressources a demandé 55 s d'analyse passive. Le TTL du verrou est dérivé de ces délais
+(`zap_lock_ttl` : spider + analyse + 120 s, soit 300 s), pour qu'il dure toujours plus
+longtemps que le travail qu'il protège ; un TTL fixe plus court laisserait un second scan
+piloter ZAP en même temps.
 
 `analyze_zap` est pure : risque ZAP `High`/`Medium`/`Low`/`Informational` traduit en
 `Severity`, confiance `False Positive` ignorée, un constat `zap.<pluginId>` par règle
