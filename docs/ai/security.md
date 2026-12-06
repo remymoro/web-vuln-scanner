@@ -160,7 +160,9 @@ délai ; le délai RQ du scan est le filet de sécurité global.
   HTTP sont plafonnés au temps restant sans allonger ceux du client. HTTPX applique
   ses délais par opération réseau : la requête en cours peut dépasser ce budget,
   notamment en résolution DNS ou si les en-têtes arrivent lentement. Le délai RQ
-  global reste le filet de sécurité. Une erreur réseau remonte sans constat d'absence.
+  global reste le filet de sécurité. Une erreur réseau remonte sans constat d'absence,
+  sauf un délai dépassé à l'échéance du budget après au moins une réponse : c'est la fin
+  normale de la rafale.
 - `feat/queue-workers` : un seul scan actif par cible (verrou en base) et délai maximum par scan (le scan passe à `failed` au-delà).
 - Plus tard : quota de scans par utilisateur, limite d'appels à `POST /targets/{id}/verify` (chaque appel déclenche une requête DNS), preuve de propriété alternative par fichier dans `/.well-known/`.
 

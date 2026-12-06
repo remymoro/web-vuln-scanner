@@ -74,10 +74,20 @@ def collect_burst(
                 for phase, value in client.timeout.as_dict().items()
             }
         )
-        # Seuls statut et en-têtes sont utiles ; fermer avant de lire le corps.
-        with client.stream("GET", target.url, follow_redirects=False, timeout=timeout) as response:
-            count += 1
-            signal = _limit_signal(response)
+        try:
+            # Seuls statut et en-têtes sont utiles ; fermer avant de lire le corps.
+            with client.stream(
+                "GET", target.url, follow_redirects=False, timeout=timeout
+            ) as response:
+                count += 1
+                signal = _limit_signal(response)
+        except httpx.TimeoutException:
+            # Ce délai est plafonné au temps restant : s'il expire à l'échéance du budget,
+            # après au moins une réponse, la rafale est simplement finie. Sans réponse, ou
+            # avant l'échéance, c'est une vraie erreur réseau, qui remonte.
+            if count == 0 or clock() - started < max_duration:
+                raise
+            break
         if signal is not None:
             break
     return BurstResult(count, clock() - started, signal)

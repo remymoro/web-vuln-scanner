@@ -170,6 +170,61 @@ def test_network_errors_propagate_even_after_successful_responses(error, success
         assert route.call_count == successful_before_error + 1
 
 
+def _respond_until_budget_end(clock, error, response_time=1.2):
+    """Réponses de 1,2 s ; la requête qui part avec moins que ça échoue à l'échéance."""
+
+    def respond(request):
+        remaining = 3 - clock.now
+        if remaining < response_time:
+            clock.advance(remaining)  # le délai plafonné au temps restant expire pile là
+            raise error
+        clock.advance(response_time)
+        return httpx.Response(200)
+
+    return respond
+
+
+@pytest.mark.parametrize(
+    "error",
+    [httpx.ReadTimeout("budget"), httpx.ConnectTimeout("budget"), httpx.PoolTimeout("budget")],
+)
+def test_timeout_at_end_of_budget_ends_burst_with_completed_requests(error):
+    # Cas observé sur un vrai site : la dernière requête part avec 0,05 s de délai.
+    # Ce délai vient de notre budget, pas du site : la rafale est simplement finie.
+    clock = FakeClock()
+    with respx.mock(assert_all_called=True) as router:
+        route = router.get(TARGET.url).mock(side_effect=_respond_until_budget_end(clock, error))
+        with create_safe_client() as client:
+            (finding,) = RateLimitScanner(client, RULES, clock=clock).run(TARGET)
+        assert route.call_count == 3
+        assert finding.evidence.startswith("2 requêtes en 3,0 s")
+
+
+def test_timeout_on_first_request_propagates_even_at_end_of_budget():
+    # Aucune réponse en 3 s : rien ne permet de conclure, le scanner reste non évalué.
+    clock = FakeClock()
+    error = httpx.ReadTimeout("slow site")
+    with respx.mock(assert_all_called=True) as router:
+        router.get(TARGET.url).mock(
+            side_effect=_respond_until_budget_end(clock, error, response_time=4)
+        )
+        with create_safe_client() as client:
+            with pytest.raises(httpx.ReadTimeout) as caught:
+                RateLimitScanner(client, RULES, clock=clock).run(TARGET)
+        assert caught.value is error
+
+
+def test_other_network_errors_at_end_of_budget_still_propagate():
+    clock = FakeClock()
+    error = httpx.ConnectError("refused")
+    with respx.mock(assert_all_called=True) as router:
+        router.get(TARGET.url).mock(side_effect=_respond_until_budget_end(clock, error))
+        with create_safe_client() as client:
+            with pytest.raises(httpx.ConnectError) as caught:
+                RateLimitScanner(client, RULES, clock=clock).run(TARGET)
+        assert caught.value is error
+
+
 def test_timeouts_respect_client_and_remaining_budget():
     clock = FakeClock()
 

@@ -201,6 +201,10 @@ démarrage avec cet identifiant unique. Seule la page d'accueil (URL de la cible
 est testée : d'autres routes, méthodes, identités ou fenêtres de temps peuvent être
 protégées. L'absence de signe dans cette courte rafale ne prouve pas une absence
 générale de limitation. Toute erreur réseau remonte : scanner non évalué, sans pénalité.
+Seule exception : le délai de chaque requête est plafonné au temps restant, donc la dernière
+part souvent avec quelques centièmes de seconde. Un délai dépassé à l'échéance du budget,
+après au moins une réponse, termine la rafale normalement avec les requêtes déjà reçues.
+Un délai dépassé avant l'échéance, ou dès la première requête, remonte toujours.
 
 ### Scanner WAF
 
